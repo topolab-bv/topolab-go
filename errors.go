@@ -106,7 +106,7 @@ type Error struct {
 	// when the body has none. JSON numbers decode as float64.
 	Details map[string]any
 
-	Addon      string  // KindAddonRequired: required add-on slug (api-access, archived-data, …)
+	Addon      string  // KindAddonRequired: required add-on slug (advanced, api-access, archived-data, …)
 	RetryAfter float64 // KindRateLimit: seconds to wait (0 if unknown)
 	Required   int     // KindInsufficientCredit
 	Available  int     // KindInsufficientCredit
@@ -144,7 +144,27 @@ var (
 	ErrConnection         = &Error{Kind: KindConnection}
 )
 
-// addonRe extracts the add-on from a 403 message. Add-on identifiers are
+// AddonAdvanced is the add-on slug of the Advanced tier, reported in
+// Error.Addon for an ADVANCED_REQUIRED refusal. The old slug "high-value-data"
+// is never reported: a message that names it reads as AddonAdvanced.
+const AddonAdvanced = "advanced"
+
+// The Advanced refusal is keyed on the envelope's code, never on its prose:
+// ADVANCED_REQUIRED, or the old HIGH_VALUE_DATA_REQUIRED (sent as code by older
+// engines and as legacyCode next to the new one).
+const (
+	codeAdvancedRequired       Code = "ADVANCED_REQUIRED"
+	codeLegacyAdvancedRequired Code = "HIGH_VALUE_DATA_REQUIRED"
+)
+
+func isAdvancedRefusal(code, legacy Code) bool {
+	return code == codeAdvancedRequired || code == codeLegacyAdvancedRequired ||
+		legacy == codeAdvancedRequired || legacy == codeLegacyAdvancedRequired
+}
+
+// addonRe extracts the add-on from a 403 message. The API-key guards refuse a
+// missing add-on with a plain 403 whose code is the number 403, so for those the
+// message is the only signal. Add-on identifiers are
 // hyphenated slugs, and the requirement is phrased two ways — "requires the
 // api-access add-on" and "requires the Archived Data add-on." — so the capture
 // is lazy and unrestricted, then normalised by normaliseAddon.
@@ -153,7 +173,11 @@ var addonRe = regexp.MustCompile(`(?i)requires the (.+?) add-?on`)
 // normaliseAddon turns a captured add-on name into its canonical slug:
 // "api-access" and "Archived Data" both yield the hyphenated lower-case form.
 func normaliseAddon(s string) string {
-	return strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(s))), "-")
+	slug := strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(s))), "-")
+	if slug == "high-value-data" {
+		return AddonAdvanced
+	}
+	return slug
 }
 
 // errorBody is the shape of a Topolab JSON error response:
@@ -162,12 +186,18 @@ func normaliseAddon(s string) string {
 // status, so the Kind always comes from the HTTP status; code only refines it.
 type errorBody struct {
 	Code       Code           `json:"code"`
+	LegacyCode Code           `json:"legacyCode"`
 	Message    string         `json:"message"`
 	Error      string         `json:"error"`
 	RequestID  string         `json:"requestId"`
 	RetryAfter *float64       `json:"retryAfter"`
 	Details    map[string]any `json:"details"`
 }
+
+// codeAddonRequired is the string code of the API-key add-on refusal; the add-on
+// is in details.addon. The message match below is only the fallback for older
+// servers that send a plain 403.
+const codeAddonRequired Code = "ADDON_REQUIRED"
 
 // detailInt reads a numeric detail as an int, or 0 when it is absent or not a
 // number.
@@ -206,7 +236,13 @@ func errorFromResponse(status int, body errorBody, header http.Header) *Error {
 		e.Required = detailInt(body.Details, "required")
 		e.Available = detailInt(body.Details, "available")
 	case status == http.StatusForbidden:
-		if m := addonRe.FindStringSubmatch(msg); m != nil {
+		if isAdvancedRefusal(body.Code, body.LegacyCode) {
+			e.Kind = KindAddonRequired
+			e.Addon = AddonAdvanced
+		} else if a, ok := body.Details["addon"].(string); ok && body.Code == codeAddonRequired && strings.TrimSpace(a) != "" {
+			e.Kind = KindAddonRequired
+			e.Addon = normaliseAddon(strings.ReplaceAll(a, "_", "-"))
+		} else if m := addonRe.FindStringSubmatch(msg); m != nil {
 			e.Kind = KindAddonRequired
 			e.Addon = normaliseAddon(m[1])
 		} else {
