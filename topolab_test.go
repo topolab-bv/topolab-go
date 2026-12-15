@@ -267,6 +267,19 @@ func TestAdvancedRequiredByCode(t *testing.T) {
 	}
 }
 
+// ADDON_REQUIRED names the add-on in details.addon; the message is ignored.
+func TestAddonRequiredByCode(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 403, map[string]any{"code": "ADDON_REQUIRED", "message": "nothing useful here", "details": map[string]any{"addon": "api_access"}})
+	}))
+	defer srv.Close()
+	_, err := newClient(t, srv).Dataset("nl-domino-poi").ToGeoJSON(context.Background())
+	var apiErr *topolab.Error
+	if !errors.Is(err, topolab.ErrAddonRequired) || !errors.As(err, &apiErr) || apiErr.Addon != "api-access" {
+		t.Fatalf("want ErrAddonRequired with addon api-access, got %v", err)
+	}
+}
+
 // A 403 that names no add-on is an access denial, not an add-on requirement.
 func TestForbiddenWithoutAddonIsAccessDenied(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

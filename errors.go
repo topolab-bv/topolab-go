@@ -194,6 +194,11 @@ type errorBody struct {
 	Details    map[string]any `json:"details"`
 }
 
+// codeAddonRequired is the string code of the API-key add-on refusal; the add-on
+// is in details.addon. The message match below is only the fallback for older
+// servers that send a plain 403.
+const codeAddonRequired Code = "ADDON_REQUIRED"
+
 // detailInt reads a numeric detail as an int, or 0 when it is absent or not a
 // number.
 func detailInt(details map[string]any, key string) int {
@@ -234,6 +239,9 @@ func errorFromResponse(status int, body errorBody, header http.Header) *Error {
 		if isAdvancedRefusal(body.Code, body.LegacyCode) {
 			e.Kind = KindAddonRequired
 			e.Addon = AddonAdvanced
+		} else if a, ok := body.Details["addon"].(string); ok && body.Code == codeAddonRequired && strings.TrimSpace(a) != "" {
+			e.Kind = KindAddonRequired
+			e.Addon = normaliseAddon(strings.ReplaceAll(a, "_", "-"))
 		} else if m := addonRe.FindStringSubmatch(msg); m != nil {
 			e.Kind = KindAddonRequired
 			e.Addon = normaliseAddon(m[1])
