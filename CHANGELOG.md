@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 ### Changed
+- The Advanced refusal is recognised by the error envelope's `code`
+  (`ADVANCED_REQUIRED`, or the old `HIGH_VALUE_DATA_REQUIRED` in `code` or
+  `legacyCode`), not by message prose: it is `ErrAddonRequired` with
+  `Addon == AddonAdvanced` (`"advanced"`). The old slug `high-value-data` is no
+  longer reported (a message that names it reads as `advanced`). The message
+  match stays only for the API-key guards' add-on 403, which carries no string
+  code.
 - `Dataset.Download` writes the build's documents the link route names beside
   the file: `<path>.columns.json` and `<path>.notices/<name>`, fetched like the
   file, without `X-API-Key`. A notice whose name is not a plain file name is
