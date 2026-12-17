@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 ### Changed
+- **Breaking: coordinate rows are flat.** `Dataset.Coordinates` follows the
+  API's new row: each `CoordinateRow` is the free sample's row for your tier
+  plus the record's `ID`. `Latitude` and `Longitude` are `*float64` (were
+  decimal strings; nil for a record with no position), `GeoType` is the served
+  geometry's type (`"POINT"`) and `Geometry` is a GeoJSON Point (was
+  `Location`). The dataset's own columns are in `Columns` (was the `Metadata`
+  bag), `Keys` lists every key in the API's column order and `Value(key)` reads
+  any of them. A row marshals back to the same flat JSON object. Decimal text
+  for latitude and longitude, which older servers sent, still reads as a
+  number. Needs an API that serves flat rows; pre-1.0, so this is a minor
+  release.
 - The API-key add-on refusal `ADDON_REQUIRED` (403) is recognised by its code: the add-on is read from `details.addon` (`api_access` reads as `api-access`) and the message is ignored. The message match stays only as a fallback for older servers and goes when the server always sends the code.
 - The Advanced refusal is recognised by the error envelope's `code`
   (`ADVANCED_REQUIRED`, or the old `HIGH_VALUE_DATA_REQUIRED` in `code` or
@@ -41,12 +52,16 @@ All notable changes to this project are documented here. The format follows
   (a redirect from the storage host to a second signed link, quoted by a
   custom RoundTripper) is removed too.
 - `Sample` and `ToGeoJSON` are unchanged.
-- Tier words: the `CoordinateRow.Metadata` doc says "columns marked Advanced on
-  the dataset page" instead of naming high-value fields, and names no plan.
+- Tier words: the coordinate row doc says "Advanced columns" instead of naming
+  high-value fields, and names no plan.
 - `docs/errors.md` lists `FILE_PREPARING`, `FILE_BUILD_FAILED` and
   `FILE_TOO_LARGE`.
 - The staging base URL is now `https://api.topolab.dev` (was
   `https://api-staging.topolab.nl`). `WithEnvironment("staging")` resolves to it.
+
+### Fixed
+- `Geometry.Point()` reported `0, 0, true` for a Point whose coordinates are
+  `[null, null]`; it now reports `ok == false`.
 
 ## [0.2.1]
 
