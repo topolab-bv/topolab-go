@@ -97,6 +97,9 @@ Codes this SDK's calls can return:
 | 400 | `PROTOTYPE_POLLUTION_KEY` | `ErrValidation` | A JSON request body contains a forbidden key (`__proto__`, `constructor`, `prototype`). | none |
 | 429 | `RATE_LIMIT_EXCEEDED` | `ErrRateLimit` | The API key passed its per-minute rate limit. The response also carries a `Retry-After` header. | `retryAfter` (seconds), `limit`, `remaining` (numbers), `resetAt` (ISO 8601 timestamp) |
 | 429 | `USAGE_QUOTA_EXCEEDED` | `ErrRateLimit` | The API key has used up its usage quota. Waiting does not help; `.RetryAfter` is 0. | `quota`, `used` (numbers) |
+| 503 | `FILE_PREPARING` | `ErrServer` | The file is being built. The old download routes answer it with a `Retry-After` header and the SDK retries it; `Download` and `Archive` also return it, with status 202, when a file is still being prepared after 30 minutes of waiting on the link route. | `retryAfter` (seconds), `linkRoute` (path); from the SDK's own wait: `retryAfter`, `build` |
+| 503 | `FILE_BUILD_FAILED` | `ErrServer` | The file could not be built. Retried like any 503, then returned. | `retryAfter`, `linkRoute` |
+| 413 | `FILE_TOO_LARGE` | `ErrValidation` | The file is too large for the old current-month route (`GET .../files/{format}`); the link route, which `Download` uses, serves it. | `linkRoute` (path) |
 
 Numeric codes that carry `Details`:
 
@@ -107,7 +110,7 @@ Numeric codes that carry `Details`:
 
 Other parts of the API use further codes, listed in the
 [SDK conventions](https://github.com/topolab-bv/topolab-sdk-spec/blob/main/conventions.md#known-string-codes):
-`HIGH_VALUE_DATA_REQUIRED` (403, `details.columns` / `details.datasetIds`),
+`ADVANCED_REQUIRED` (403, `details.columns` / `details.datasetIds`; also sent as `legacyCode: "HIGH_VALUE_DATA_REQUIRED"` while old clients migrate),
 `REGENERATE_REQUIRED` (410) and `METADATA_NOT_READABLE` (400) from Data Studio,
 `SSO_REQUIRED` (403) and `SSO_CHECK_UNAVAILABLE` (503) from sign-in, and the
 order add-on and delivery-destination codes. The chat API reports a failed turn
@@ -117,9 +120,17 @@ not call it.
 
 ## Add-on requirements
 
-Add-on identifiers are hyphenated slugs (`api-access`, `gis-access`,
-`archived-data`, `high-value-data`, `sql-access`). Two message shapes carry a
-requirement, and both normalise to the same slug in `Error.Addon`:
+An `ADVANCED_REQUIRED` refusal (in `code`, or the old `HIGH_VALUE_DATA_REQUIRED`
+in `code` or `legacyCode`) is `ErrAddonRequired` with `.Addon == topolab.AddonAdvanced`
+(`"advanced"`), whatever its message says; `.Details` names the columns and
+datasets refused. Which columns are Advanced comes from the API (the dataset's
+columns), not from this SDK.
+
+The API-key guards refuse a missing add-on with a plain 403 whose `code` is the
+number 403, so for those the message is the only signal. Add-on identifiers are
+hyphenated slugs: `api-access`, `gis-access`, `archived-data`, `sql-access`. Two
+message shapes carry a requirement, and both normalise to the same slug in
+`Error.Addon` (an old `high-value-data` reads as `advanced`):
 
 | Message | `.Addon` |
 |---|---|

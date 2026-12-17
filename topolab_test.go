@@ -18,6 +18,19 @@ import (
 
 const apiKey = "tlb_test_key"
 
+// withoutLinkRoute answers POST .../exports as a server without the link route
+// does (staging on 2026-11-24), so Download and Archive fall back to the old
+// routes the wrapped handler pins. Every other request goes to h.
+func withoutLinkRoute(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/exports") {
+			writeJSON(w, 404, map[string]any{"code": 404, "message": "Cannot POST " + r.URL.Path})
+			return
+		}
+		h(w, r)
+	}
+}
+
 func newClient(t *testing.T, srv *httptest.Server) *topolab.Client {
 	t.Helper()
 	c, err := topolab.New(topolab.WithAPIKey(apiKey), topolab.WithBaseURL(srv.URL))
@@ -232,6 +245,41 @@ func TestAddonRequiredError(t *testing.T) {
 	}
 }
 
+// The Advanced refusal is keyed on the envelope's code, whatever the message.
+func TestAdvancedRequiredByCode(t *testing.T) {
+	cases := []map[string]any{
+		{"code": "ADVANCED_REQUIRED", "legacyCode": "HIGH_VALUE_DATA_REQUIRED", "message": "This pipeline reads Advanced columns"},
+		{"code": "ADVANCED_REQUIRED", "message": "x"},
+		{"code": "HIGH_VALUE_DATA_REQUIRED", "message": "x"},
+		{"code": 403, "legacyCode": "HIGH_VALUE_DATA_REQUIRED", "message": "x"},
+		{"code": 403, "message": "This endpoint requires the high-value-data add-on"},
+	}
+	for i, body := range cases {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, 403, body)
+		}))
+		_, err := newClient(t, srv).Dataset("nl-domino-poi").ToGeoJSON(context.Background())
+		srv.Close()
+		var apiErr *topolab.Error
+		if !errors.Is(err, topolab.ErrAddonRequired) || !errors.As(err, &apiErr) || apiErr.Addon != topolab.AddonAdvanced {
+			t.Fatalf("case %d: want ErrAddonRequired with addon %q, got %v", i, topolab.AddonAdvanced, err)
+		}
+	}
+}
+
+// ADDON_REQUIRED names the add-on in details.addon; the message is ignored.
+func TestAddonRequiredByCode(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 403, map[string]any{"code": "ADDON_REQUIRED", "message": "nothing useful here", "details": map[string]any{"addon": "api_access"}})
+	}))
+	defer srv.Close()
+	_, err := newClient(t, srv).Dataset("nl-domino-poi").ToGeoJSON(context.Background())
+	var apiErr *topolab.Error
+	if !errors.Is(err, topolab.ErrAddonRequired) || !errors.As(err, &apiErr) || apiErr.Addon != "api-access" {
+		t.Fatalf("want ErrAddonRequired with addon api-access, got %v", err)
+	}
+}
+
 // A 403 that names no add-on is an access denial, not an add-on requirement.
 func TestForbiddenWithoutAddonIsAccessDenied(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -351,7 +399,7 @@ func TestNotFound(t *testing.T) {
 }
 
 func TestDownloadStreamsToDisk(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(withoutLinkRoute(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/geo+json")
 		_ = json.NewEncoder(w).Encode(itemsFixture(2, 2))
 	}))

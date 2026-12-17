@@ -29,7 +29,7 @@ const (
 // (GET /v1/dataset/{table}) describes them in its columns list. An empty value
 // is null and a list (tags, category_path) is a JSON array. The advanced
 // columns (such as phone, email, website, hours) and their credit columns are
-// present only with the High-Value Data add-on for the dataset; a column the
+// present only with Advanced columns for the dataset; a column the
 // dataset keeps private is absent.
 //
 // Keys lists every key of the row in the order the API sent it: id first,

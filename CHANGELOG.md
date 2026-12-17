@@ -5,7 +5,6 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
-
 ### Changed
 - **Breaking: coordinate rows are flat.** `Dataset.Coordinates` follows the
   API's new row: each `CoordinateRow` is the free sample's row for your tier
@@ -18,6 +17,45 @@ All notable changes to this project are documented here. The format follows
   for latitude and longitude, which older servers sent, still reads as a
   number. Needs an API that serves flat rows; pre-1.0, so this is a minor
   release.
+- The API-key add-on refusal `ADDON_REQUIRED` (403) is recognised by its code: the add-on is read from `details.addon` (`api_access` reads as `api-access`) and the message is ignored. The message match stays only as a fallback for older servers and goes when the server always sends the code.
+- The Advanced refusal is recognised by the error envelope's `code`
+  (`ADVANCED_REQUIRED`, or the old `HIGH_VALUE_DATA_REQUIRED` in `code` or
+  `legacyCode`), not by message prose: it is `ErrAddonRequired` with
+  `Addon == AddonAdvanced` (`"advanced"`). The old slug `high-value-data` is no
+  longer reported (a message that names it reads as `advanced`). The message
+  match stays only for the API-key guards' add-on 403, which carries no string
+  code.
+- `Dataset.Download` writes the build's documents the link route names beside
+  the file: `<path>.columns.json` and `<path>.notices/<name>`, fetched like the
+  file, without `X-API-Key`. A notice whose name is not a plain file name is
+  skipped; a document that cannot be fetched fails the call. `Archive` writes
+  the zip only, which holds them.
+- `Download` and `Archive` fetch files through the link route,
+  `POST /v1/dataset/{table}/exports`: `Download` asks for the current month's
+  file (`bundle: "file"`), `Archive` for one month's zip (`month`,
+  `bundle: "zip"`). A 200 names a 10-minute signed link, fetched with a new
+  `http.Client` and a request that carries no `X-API-Key`. A 202 means the file
+  is being prepared: the SDK waits `retryAfterSeconds` (at least 1 second, 5
+  when absent) and asks again, for at most 30 minutes, then returns a
+  `KindServer` error with `Code == "FILE_PREPARING"` and `Details["build"]`.
+  Cancelling `ctx` also ends the wait.
+- A 404 or 405 from the link route (a server without it) falls back, on that
+  call only, to the old route (`GET .../files/{format}` or
+  `GET .../archives/{month}/{format}`) with today's behaviour and retries. 402,
+  403 and 5xx answers from the link route are returned, never a fallback.
+- An error while fetching the signed link has the kind of its status and a
+  message that does not repeat the storage host's body.
+- A refused connection, a timeout or an unreadable link on the signed fetch
+  returns a `KindConnection` error that names the scheme, host and path and
+  never the link's query (its signature); Go's `*url.Error` text, which quotes
+  the whole URL, is not passed on. The query of any other URL the error quotes
+  (a redirect from the storage host to a second signed link, quoted by a
+  custom RoundTripper) is removed too.
+- `Sample` and `ToGeoJSON` are unchanged.
+- Tier words: the coordinate row doc says "Advanced columns" instead of naming
+  high-value fields, and names no plan.
+- `docs/errors.md` lists `FILE_PREPARING`, `FILE_BUILD_FAILED` and
+  `FILE_TOO_LARGE`.
 - The staging base URL is now `https://api.topolab.dev` (was
   `https://api-staging.topolab.nl`). `WithEnvironment("staging")` resolves to it.
 
