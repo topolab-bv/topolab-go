@@ -71,8 +71,9 @@ func (d *Dataset) ToGeoJSON(ctx context.Context) (*FeatureCollection, error) {
 // created if needed; the download streams to a temp file and is renamed
 // atomically, so an interrupted transfer never leaves a truncated file at path.
 //
-// Download asks the link route (POST /v1/dataset/{table}/exports) for a signed
-// link to the file and fetches it with a new http.Client and no API key. While
+// Download asks the link route (POST /v1/dataset/{table}/exports) for a download
+// link to the file and fetches it with a new http.Client and the API key, only
+// when the link is on the API's own origin (any other host gets no key). While
 // the file is being prepared it waits the retryAfterSeconds the server names
 // (at least 1 second, 5 when it names none) and asks again, for at most 30
 // minutes, then returns a [KindServer] *[Error] with Code "FILE_PREPARING"; ctx
@@ -166,8 +167,8 @@ func (d *Dataset) Archives(ctx context.Context) ([]Archive, error) {
 // months that have not started are deliberately indistinguishable from one
 // another.
 //
-// Like Download, the archive comes through the link route (a signed link
-// fetched without the API key, waiting while the file is prepared, and today's
+// Like Download, the archive comes through the link route (a download link
+// fetched with the API key on the API's own origin only, waiting while the file is prepared, and today's
 // GET .../archives/{month}/{format} on a server without the link route), and
 // streams to a temp file that is renamed atomically.
 func (d *Dataset) Archive(ctx context.Context, path, month, format string) error {

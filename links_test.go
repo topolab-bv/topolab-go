@@ -2,9 +2,9 @@ package topolab
 
 // Download and Archive through the link route (POST /v1/dataset/:table/exports).
 //
-// The link route answers 200 with a 10-minute signed URL, or 202 while the file
-// is being prepared. The SDK fetches the signed URL with a new http.Client and
-// a request that carries no API key. A server without the route (404, or 405)
+// The link route answers 200 with a 10-minute link, or 202 while the file is
+// being prepared. The SDK fetches the link with a new http.Client, and sends the
+// API key only when the link is on the API's own origin. A server without the route (404, or 405)
 // gets today's call to the old route instead, decided on every call. 402, 403
 // and 5xx are returned as errors.
 //
@@ -214,7 +214,7 @@ func seconds(ws []time.Duration) []float64 {
 
 // --- ready ----------------------------------------------------------------
 
-func TestLinkDownloadFetchesTheSignedURLWithoutTheKey(t *testing.T) {
+func TestLinkDownloadFetchesAForeignLinkWithoutTheKey(t *testing.T) {
 	storage := newLkServer(t, map[string][]lkReply{lkSigned: one(lkReply{status: 200, body: lkLinkCSV})})
 	api := newLkServer(t, map[string][]lkReply{
 		lkLink:     one(lkReady(storage, "2026-12")),
