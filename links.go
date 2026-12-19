@@ -220,6 +220,9 @@ func (d *Dataset) fetchSignedToFile(ctx context.Context, rawURL, path string) er
 	if err != nil {
 		return err
 	}
+	// left turns true once a hop goes to another origin; from then on no hop
+	// carries the key, even one that comes back to the API's origin.
+	left := !d.t.sameOriginURL(u)
 	client := &http.Client{
 		Transport: d.t.httpClient.Transport,
 		Timeout:   d.t.httpClient.Timeout,
@@ -227,15 +230,25 @@ func (d *Dataset) fetchSignedToFile(ctx context.Context, rawURL, path string) er
 			if len(via) >= 10 {
 				return errors.New("stopped after 10 redirects")
 			}
-			d.t.setLinkKey(req)
+			if !d.t.sameOrigin(req.URL) {
+				left = true
+			}
+			if left {
+				req.Header.Del("X-API-Key")
+			} else {
+				req.Header.Set("X-API-Key", d.t.apiKey)
+			}
 			return nil
 		},
 	}
 	resp, err := d.t.send(ctx, client, http.MethodGet, u, nil, signedLinkFailure(u), func(req *http.Request) {
 		req.Header.Set("User-Agent", d.t.userAgent)
-		d.t.setLinkKey(req)
+		left = !d.t.sameOrigin(req.URL) // a retry starts again from the original link
+		if !left {
+			req.Header.Set("X-API-Key", d.t.apiKey)
+		}
 	}, func(resp *http.Response) *Error {
-		if resp.Request != nil && d.t.sameOrigin(resp.Request.URL) {
+		if !left && resp.Request != nil && d.t.sameOrigin(resp.Request.URL) {
 			return d.t.errorFrom(resp)
 		}
 		return signedLinkError(resp)
@@ -396,12 +409,8 @@ func origin(u *url.URL) string {
 	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Hostname()) + ":" + port
 }
 
-// setLinkKey sets the API key on req when req goes to the API's own origin and
-// removes it otherwise, so a redirect to another host drops it.
-func (t *transport) setLinkKey(req *http.Request) {
-	if t.sameOrigin(req.URL) {
-		req.Header.Set("X-API-Key", t.apiKey)
-		return
-	}
-	req.Header.Del("X-API-Key")
+// sameOriginURL is sameOrigin for a URL given as text.
+func (t *transport) sameOriginURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && t.sameOrigin(u)
 }

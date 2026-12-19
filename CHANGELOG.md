@@ -10,7 +10,7 @@ All notable changes to this project are documented here. The format follows
   follow (the file and its documents) are now URLs on the API, no longer signed
   storage URLs. They are fetched with the client's `X-API-Key`, only when the
   link's origin equals the base URL's origin; a link to another host, or a
-  redirect to one, never gets the key. A refused link is an `*Error` whose
+  redirect to one, never gets the key, and neither does a later hop once a redirect has left the API's origin. A refused link is an `*Error` whose
   `Code` is `LINK_WRONG_CALLER`, `LINK_NOT_CHARGED`, `LINK_NOT_FOUND` or
   `LINK_EXPIRED`. Links expire after 10 minutes. Patch release.
 - **Breaking: coordinate rows are flat.** `Dataset.Coordinates` follows the

@@ -151,3 +151,32 @@ func TestRefusedLinksAreTypedErrorsWithTheirCode(t *testing.T) {
 		})
 	}
 }
+
+func TestRedirectThatLeavesAndComesBackCarriesNoKeyOnTheLastHop(t *testing.T) {
+	routes := map[string][]lkReply{}
+	api := newLkServer(t, routes)
+	storage := newLkServer(t, map[string][]lkReply{
+		lkSigned: one(lkReply{status: 302, headers: map[string]string{"Location": api.URL + lkOwnP + "?back=1"}}),
+	})
+	routes[lkLink] = one(lkOwnReady(api, nil))
+	routes[lkOwn] = []lkReply{
+		{status: 302, headers: map[string]string{"Location": storage.URL + lkSignedP + "?" + lkQuery}},
+		{status: 200, body: lkLinkCSV},
+	}
+	ds, _ := lkDataset(t, api)
+
+	if err := ds.Download(context.Background(), filepath.Join(t.TempDir(), "x.csv"), "csv"); err != nil {
+		t.Fatal(err)
+	}
+
+	hops := api.all(lkOwn)
+	if len(hops) != 2 {
+		t.Fatalf("hops = %d", len(hops))
+	}
+	if hops[0].header.Get("X-API-Key") != lkKey {
+		t.Errorf("first hop lost the key")
+	}
+	if v, ok := hops[1].header["X-Api-Key"]; ok {
+		t.Errorf("the hop back on the API origin carried the key: %v", v)
+	}
+}
