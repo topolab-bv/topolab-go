@@ -3,8 +3,12 @@ package topolab
 // Downloads through the link route, with a per-call fallback to the old routes.
 //
 // POST /v1/dataset/{table}/exports answers 200 with a short-lived signed URL to
-// a ready file, or 202 while the file is being prepared. The signed URL is
-// fetched with a new http.Client and a request that carries no API key.
+// a ready file, or 202 while the file is being prepared. The link is a URL on
+// the API itself, fetched with a new http.Client and the same X-API-Key header,
+// and only when the link's origin equals the base URL's origin: a link to any
+// other host, or a redirect to one, never gets the key. A refused link comes
+// back as an *Error whose Code is LINK_WRONG_CALLER, LINK_NOT_CHARGED,
+// LINK_NOT_FOUND or LINK_EXPIRED.
 //
 // A server without the link route answers it with 404 (or 405). The call then
 // goes to the old route (GET .../files/{format} or
@@ -201,10 +205,13 @@ func stillPreparing(a *linkAnswer) *Error {
 	}
 }
 
-// fetchSignedToFile streams a signed link to path. The request goes through a
-// new http.Client (sharing only the configured RoundTripper, so proxy and TLS
-// settings still apply) and carries the User-Agent and no API key: the link
-// carries its own authorisation, so the key never reaches the storage host.
+// fetchSignedToFile streams a download link to path. The request goes through
+// a new http.Client (sharing only the configured RoundTripper, so proxy and TLS
+// settings still apply). It carries the User-Agent, and the API key only when
+// the link's origin is the API's: the check runs again on every redirect, so
+// the key never reaches another host. An answer from the API itself keeps its
+// own message and code; another host's body may quote a signature and is not
+// repeated.
 func (d *Dataset) fetchSignedToFile(ctx context.Context, rawURL, path string) error {
 	if err := ensureDir(path); err != nil {
 		return err
@@ -213,10 +220,26 @@ func (d *Dataset) fetchSignedToFile(ctx context.Context, rawURL, path string) er
 	if err != nil {
 		return err
 	}
-	client := &http.Client{Transport: d.t.httpClient.Transport, Timeout: d.t.httpClient.Timeout}
+	client := &http.Client{
+		Transport: d.t.httpClient.Transport,
+		Timeout:   d.t.httpClient.Timeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			d.t.setLinkKey(req)
+			return nil
+		},
+	}
 	resp, err := d.t.send(ctx, client, http.MethodGet, u, nil, signedLinkFailure(u), func(req *http.Request) {
 		req.Header.Set("User-Agent", d.t.userAgent)
-	}, signedLinkError)
+		d.t.setLinkKey(req)
+	}, func(resp *http.Response) *Error {
+		if resp.Request != nil && d.t.sameOrigin(resp.Request.URL) {
+			return d.t.errorFrom(resp)
+		}
+		return signedLinkError(resp)
+	})
 	if err != nil {
 		return err
 	}
@@ -349,4 +372,36 @@ func (t *transport) waitPoll(ctx context.Context, d time.Duration) bool {
 		return t.pollWait(ctx, d)
 	}
 	return t.sleep(ctx, d)
+}
+
+// sameOrigin reports whether u has the base URL's scheme, host and port.
+func (t *transport) sameOrigin(u *url.URL) bool {
+	base, err := url.Parse(t.baseURL)
+	if err != nil || u == nil {
+		return false
+	}
+	return origin(u) == origin(base)
+}
+
+func origin(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		switch strings.ToLower(u.Scheme) {
+		case "http":
+			port = "80"
+		case "https":
+			port = "443"
+		}
+	}
+	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Hostname()) + ":" + port
+}
+
+// setLinkKey sets the API key on req when req goes to the API's own origin and
+// removes it otherwise, so a redirect to another host drops it.
+func (t *transport) setLinkKey(req *http.Request) {
+	if t.sameOrigin(req.URL) {
+		req.Header.Set("X-API-Key", t.apiKey)
+		return
+	}
+	req.Header.Del("X-API-Key")
 }

@@ -194,13 +194,16 @@ renamed atomically, so an interrupted transfer never leaves a truncated file.
 
 ## How `Download` and `Archive` fetch a file
 
-Both ask the link route, `POST /v1/dataset/{table}/exports`, for a signed link
+Both ask the link route, `POST /v1/dataset/{table}/exports`, for a download link
 to the file: `Download` asks for the current month's file as it is
 (`{"format": ..., "bundle": "file"}`), `Archive` for one month's zip
 (`{"format": ..., "month": ..., "bundle": "zip"}`). The link is valid for 10
 minutes and is fetched with a new `http.Client` (sharing only the RoundTripper
-you configured, so proxy and TLS settings still apply) and a request that
-carries no API key, so the key never reaches the storage host.
+you configured, so proxy and TLS settings still apply) and your API key, because the link is a URL on the API itself. The key is sent
+only when the link's origin equals the client's base URL origin; a link to any
+other host, or a redirect to one, gets no key. A refused link returns an `*Error`
+whose `Code` is `LINK_WRONG_CALLER`, `LINK_NOT_CHARGED` (403), `LINK_NOT_FOUND`
+(404) or `LINK_EXPIRED` (410); ask again for a new link.
 
 - **Ready (200):** the file is fetched from the link and written to `path`.
   `Download` also writes the build's documents beside it, fetched the same
